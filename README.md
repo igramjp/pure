@@ -4,15 +4,15 @@
 
 ## Installation
 
-You can install `pure` directly from `crates.io` using `cargo`:
+You can install `pure` directly from its Git repository using `cargo`:
 
 ```bash
-cargo install pure
+cargo install --git https://github.com/igramjp/pure
 ```
 
 Ensure you have Rust and Cargo installed. If not, you can get them from [rustup.rs](https://rustup.rs/).
 
-## Usage
+<h2>Usage</h2>
 
 After installation, you can run `pure` from your terminal.
 
@@ -29,33 +29,10 @@ pure --help
 **Examples:**
 [**TODO: Add some example usage commands here once the functionality is clearer. For instance, if it lists MIDI devices, an example would be `pure list-midi-devices`.**]
 
-## Building from Source
+<h2>Contributing</h2>
 
-If you prefer to build `pure` from source, follow these steps:
+Contributions are welcome! Please feel to open issues or submit pull requests.
 
-1.  **Clone the repository:**
-    ```bash
-    git clone https://github.com/igramjp/pure.git
-    cd pure
-    ```
-2.  **Build the project:**
-    ```bash
-    cargo build --release
-    ```
-    The executable will be located in `target/release/pure`.
-
-## Running Tests
-
-To run the test suite:
-
-```bash
-cargo test
-```
-
-## Contributing
-
-Contributions are welcome! Please feel free to open issues or submit pull requests.
-
-## License
+<h2>License</h2>
 
 This project is licensed under [**TODO: Specify your project's license here. Common choices are MIT, Apache 2.0, or GPLv3. If you haven't decided, MIT is a good default for open-source.**].
