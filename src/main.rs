@@ -1,31 +1,49 @@
 use midir::{MidiInput, MidiInputConnection, MidiInputPort};
+use oshiki::{get_frequency, get_note_name, note_to_index, Temperament};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
-// Ratios for the 12 chromatic intervals starting from the root note (Unison).
-// These are standard 5-limit Just Intonation ratios.
-const JUST_RATIOS: [f32; 12] = [
-    1.0 / 1.0,      // Unison (I)
-    16.0 / 15.0,    // Minor Second (m2)
-    9.0 / 8.0,      // Major Second (M2)
-    6.0 / 5.0,      // Minor Third (m3)
-    5.0 / 4.0,      // Major Third (M3)
-    4.0 / 3.0,      // Perfect Fourth (P4)
-    45.0 / 32.0,    // Augmented Fourth / Tritone (A4)
-    3.0 / 2.0,      // Perfect Fifth (P5)
-    8.0 / 5.0,      // Minor Sixth (m6)
-    5.0 / 3.0,      // Major Sixth (M6)
-    9.0 / 5.0,      // Minor Seventh (m7)
-    15.0 / 8.0,     // Major Seventh (M7)
-];
-
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    // Die quietly on SIGPIPE (e.g. `oshiki | head`) instead of panicking,
+    // matching normal Unix CLI behavior.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+
+    let mut args: Vec<String> = std::env::args().collect();
 
     // --- Argument Parsing ---
+    // Flags can appear anywhere; extract them before positional parsing.
+    let root_anchor = args.iter().any(|a| a == "--root-anchor");
+    args.retain(|a| a != "--root-anchor");
+
+    let mut temperament = Temperament::Sanbun;
+    let mut temperament_flag_count = 0;
+    args.retain(|a| {
+        let t = match a.as_str() {
+            "--sanbun" => Some(Temperament::Sanbun),
+            "--just" => Some(Temperament::Just),
+            "--equal" => Some(Temperament::Equal),
+            _ => None,
+        };
+        match t {
+            Some(t) => {
+                temperament = t;
+                temperament_flag_count += 1;
+                false
+            }
+            None => true,
+        }
+    });
+    if temperament_flag_count > 1 {
+        eprintln!("Error: Specify at most one of --sanbun, --just, --equal.");
+        return;
+    }
+
     let mut device_id: Option<usize> = None;
-    let mut root_key_str = "C";
-    let mut reference_frequency: f32 = 440.0;
+    let mut root_key_str = "D"; // Ichikotsu (壱越), the traditional fundamental
+    let mut reference_frequency: f32 = 430.0;
     let mut show_usage = false;
 
     if args.len() > 1 && (args[1] == "list" || args[1] == "--help" || args[1] == "-h") {
@@ -42,7 +60,13 @@ fn main() {
                     root_key_str = &args[2];
                 }
                 if args.len() > 3 {
-                    reference_frequency = args[3].parse().unwrap_or(440.0);
+                    reference_frequency = match args[3].parse() {
+                        Ok(freq) => freq,
+                        Err(_) => {
+                            eprintln!("Error: Invalid reference frequency '{}'. Expected a number (e.g., 440.0).", args[3]);
+                            return;
+                        }
+                    };
                 }
             }
             Err(_) => {
@@ -50,21 +74,36 @@ fn main() {
                 // Device ID is None, so we'll just print the table.
                 root_key_str = &args[1];
                 if args.len() > 2 {
-                    reference_frequency = args[2].parse().unwrap_or(440.0);
+                    reference_frequency = match args[2].parse() {
+                        Ok(freq) => freq,
+                        Err(_) => {
+                            eprintln!("Error: Invalid reference frequency '{}'. Expected a number (e.g., 440.0).", args[2]);
+                            return;
+                        }
+                    };
                 }
             }
         }
     }
 
     if show_usage {
-        println!("Usage: pure <device_id> [root_key] [reference_frequency]");
-        println!("       pure [root_key] [reference_frequency]");
-        println!("       pure list");
+        println!("Usage: oshiki <device_id> [root_key] [reference_frequency] [options]");
+        println!("       oshiki [root_key] [reference_frequency] [options]");
+        println!("       oshiki list");
         println!("\nArguments:");
         println!("  <device_id>            : The ID of the MIDI device to use for live frequency display.");
-        println!("  [root_key]             : The root key for the Just Intonation scale (e.g., C, G, A#). Default: C.");
-        println!("  [reference_frequency]  : The reference frequency for A4. Default: 440.0.");
+        println!("  [root_key]             : The root key of the scale (e.g., C, G, A#). Default: D (Ichikotsu).");
+        println!("  [reference_frequency]  : The reference frequency for A4. Default: 430.0 (Oshiki, the gagaku pitch).");
         println!("  list                   : Shows this help message and available MIDI devices.");
+        println!("\nTemperament options (at most one):");
+        println!("  --sanbun               : Sanbun-Soneki (三分損益法), the traditional chain-of-fifths");
+        println!("                           derivation of the Japanese twelve ritsu. (default)");
+        println!("  --just                 : 5-limit Just Intonation.");
+        println!("  --equal                : 12-tone Equal Temperament (root_key is ignored).");
+        println!("\nOther options:");
+        println!("  --root-anchor          : Anchor the root note to its Equal Temperament pitch instead of");
+        println!("                           anchoring A4 to the reference frequency. Matches how most synth");
+        println!("                           microtuning presets behave (root = 0 cents deviation).");
         println!("\nIf <device_id> is omitted, the program will print a full frequency table.");
         println!("\nAvailable MIDI devices:");
 
@@ -101,6 +140,10 @@ fn main() {
         let midi_in = MidiInput::new("MIDI Input").expect("Failed to create MIDI input");
         let in_ports = midi_in.ports();
 
+        if in_ports.is_empty() {
+            eprintln!("Error: No MIDI devices found.");
+            return;
+        }
         if id >= in_ports.len() {
             eprintln!("Error: Invalid device ID: {}. Available devices are 0 to {}.", id, in_ports.len() - 1);
             return;
@@ -111,7 +154,8 @@ fn main() {
             .port_name(in_port)
             .unwrap_or_else(|_| "Unknown".to_string());
 
-        println!("\nConnected to: {}. Root: {}, A4 Reference: {} Hz", port_name, root_key_str, reference_frequency);
+        let settings = settings_label(temperament, root_key_str, reference_frequency, root_anchor);
+        println!("\nConnected to: {}. {}", port_name, settings);
         println!("Waiting for MIDI input...");
 
         println!("\n{:<12} {:<12} {:<15}", "MIDI Note", "Name", "Frequency (Hz)");
@@ -123,7 +167,7 @@ fn main() {
         loop {
             // Only check for messages, don't block forever
             if let Ok(note) = rx.try_recv() {
-                let final_frequency = get_just_intonation_frequency(note, root_index, reference_frequency);
+                let final_frequency = get_frequency(note, root_index, reference_frequency, root_anchor, temperament);
                 let note_name = get_note_name(note as i16);
                 let octave = (note as i16 / 12) - 1;
                 let full_name = format!("{}{}", note_name, octave);
@@ -134,12 +178,13 @@ fn main() {
         }
     } else {
         // --- Frequency Table Mode ---
-        println!("\n--- Just Intonation Frequency Table (Root: {}, A4 Reference: {:.2} Hz) ---", root_key_str, reference_frequency);
+        let settings = settings_label(temperament, root_key_str, reference_frequency, root_anchor);
+        println!("\n--- Frequency Table ({}) ---", settings);
         println!("{:<12} {:<12} {:<15}", "MIDI Note", "Name", "Frequency (Hz)");
         println!("{}", "-".repeat(41));
 
         for midi_note in 0..=127 {
-            let final_frequency = get_just_intonation_frequency(midi_note, root_index, reference_frequency);
+            let final_frequency = get_frequency(midi_note, root_index, reference_frequency, root_anchor, temperament);
             let note_name = get_note_name(midi_note as i16);
             let octave = (midi_note as i16 / 12) - 1;
             let full_name = format!("{}{}", note_name, octave);
@@ -152,65 +197,23 @@ fn main() {
 
 // --- Helper Functions ---
 
-// Calculates the Just Intonation frequency for a given MIDI note.
-fn get_just_intonation_frequency(midi_note: u8, root_index: usize, reference_frequency: f32) -> f32 {
-    // The base frequency of A4 (MIDI note 69) is our reference_frequency.
-    let a4_midi_note = 69.0;
-
-    // Find the MIDI note number of the root note in the same octave as the input `midi_note`.
-    let octave = (midi_note / 12) as i32;
-    let root_midi_in_octave = octave * 12 + root_index as i32;
-
-    // Calculate the Equal Temperament frequency of that root note.
-    let root_freq_et = reference_frequency * (2.0f32).powf((root_midi_in_octave as f32 - a4_midi_note) / 12.0);
-
-    // Find the interval (in semitones) between the input note and the octave's root note.
-    let note_index_in_octave = (midi_note % 12) as usize;
-    let interval = (note_index_in_octave + 12 - root_index) % 12;
-
-    // Get the JI ratio for this interval.
-    let ratio = JUST_RATIOS[interval];
-
-    // The final frequency is the root's frequency multiplied by the interval's ratio.
-    let mut final_freq = root_freq_et * ratio;
-    
-    // If the note is "before" the root in the scale (e.g., root is G, note is C),
-    // its calculated interval places it in the correct scale degree, but its frequency
-    // should be in the octave above the root.
-    if note_index_in_octave < root_index {
-        final_freq *= 2.0;
+// Builds the settings summary shown in the table header / MIDI mode banner.
+fn settings_label(
+    temperament: Temperament,
+    root_key_str: &str,
+    reference_frequency: f32,
+    root_anchor: bool,
+) -> String {
+    if temperament == Temperament::Equal {
+        // Root and anchor are meaningless in Equal Temperament.
+        format!("{}, A4: {:.2} Hz", temperament.name(), reference_frequency)
+    } else {
+        let anchor_label = if root_anchor { "Root (ET)" } else { "A4" };
+        format!(
+            "{}, Root: {}, A4 Reference: {:.2} Hz, Anchor: {}",
+            temperament.name(), root_key_str, reference_frequency, anchor_label
+        )
     }
-
-    final_freq
-}
-
-// Converts a note name string (e.g., "C#") to a MIDI index (C=0, C#=1, ... B=11).
-fn note_to_index(note: &str) -> Option<usize> {
-    let upper = note.to_uppercase();
-    match upper.as_str() {
-        "C" | "B#" => Some(0),
-        "C#" | "DB" => Some(1),
-        "D" => Some(2),
-        "D#" | "EB" => Some(3),
-        "E" | "FB" => Some(4),
-        "F" | "E#" => Some(5),
-        "F#" | "GB" => Some(6),
-        "G" => Some(7),
-        "G#" | "AB" => Some(8),
-        "A" => Some(9),
-        "A#" | "BB" => Some(10),
-        "B" | "CB" => Some(11),
-        _ => None,
-    }
-}
-
-// Converts a MIDI note number to its note name string (C, C#, etc.).
-fn get_note_name(note_number: i16) -> &'static str {
-    let note_names = [
-        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-    ];
-    let index = (note_number % 12 + 12) % 12; // Ensure positive modulo result
-    note_names[index as usize]
 }
 
 // Creates the MIDI input connection and sends note-on messages to a channel.
