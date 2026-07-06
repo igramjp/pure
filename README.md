@@ -2,6 +2,8 @@
 
 **oshiki** (黄鐘) prints note-to-frequency tables — or live frequencies from a MIDI keyboard — in traditional Japanese and classical tunings.
 
+**Try it in the browser: [igram.jp/app/oshiki](https://igram.jp/app/oshiki/)** — the same crate compiled to WebAssembly, with Web MIDI support.
+
 It is named after *Ōshiki* (黄鐘), the reference pitch of gagaku (Japanese court music): **A = 430 Hz**. By default, oshiki anchors A to 430 Hz and derives the other eleven notes with the **Sanbun-Soneki method** (三分損益法), the traditional chain-of-fifths derivation of the Japanese twelve ritsu.
 
 ## Features
