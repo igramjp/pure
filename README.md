@@ -75,7 +75,7 @@ The safe default is to give the synth the **sanbun-soneki gamut itself** (the de
 
 It works without a custom microtuning, because JI's unison, major second, fourth, and fifth are the *same* 3-limit ratios as sanbun-soneki. Pick the JI root per chōshi as below and the kyū–shō–chi backbone (and every fourth/fifth between synth and gagaku) lines up exactly with the ritsu:
 
-> 🎐 **[調子の輪 — an interactive map of these deviations](https://claude.ai/code/artifact/b0e2bc05-4a64-48fc-9e61-896cf38d7ac5)** — every chōshi as a tone wheel (matched notes, comma gaps, beat rates), plus the chain-of-fifths staircase that shows why Sōjō breaks. In Japanese.
+> 🎐 **[調子の輪 — an interactive map of these deviations](https://igram.jp/app/oshiki/wheel/)** — every chōshi as a tone wheel (matched notes, comma gaps, beat rates), plus the chain-of-fifths staircase that shows why Sōjō breaks. In Japanese.
 
 | Chōshi | Synth JI root | Matches the ritsu (≤2¢) | ~21.5¢ apart (the synth's pure 3rds/6ths) |
 |---|---|---|---|
