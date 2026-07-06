@@ -2,6 +2,9 @@
 name = "oshiki"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
+description = "Note-to-frequency tables in traditional Japanese tunings"
+repository = "https://github.com/igramjp/oshiki"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

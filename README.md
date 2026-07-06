@@ -97,4 +97,4 @@ In practice, measure the shō's Ōshiki (A) on the day — it drifts from 430 wi
 
 ## License
 
-TBD
+MIT — see [LICENSE](LICENSE).
